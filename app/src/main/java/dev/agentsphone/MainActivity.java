@@ -5,25 +5,29 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.Manifest;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.List;
+import java.util.Set;
+
+import rikka.shizuku.Shizuku;
 
 public class MainActivity extends Activity {
     private Prefs prefs;
@@ -32,6 +36,18 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = new Prefs(this);
+        Shizuku.addRequestPermissionResultListener(permission);
+    }
+
+    private final Shizuku.OnRequestPermissionResultListener permission = (code, result) -> {
+        Hands.connect(this);
+        build();
+    };
+
+    @Override
+    protected void onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(permission);
+        super.onDestroy();
     }
 
     @Override
@@ -42,36 +58,24 @@ public class MainActivity extends Activity {
 
     private void build() {
         LinearLayout root = Ui.column(this);
-        root.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 32));
+        root.setPadding(Ui.dp(this, 20), Ui.dp(this, 24), Ui.dp(this, 20), Ui.dp(this, 40));
 
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 20));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Ui.ACCENT, Ui.MINT});
-        bg.setCornerRadius(Ui.dp(this, 24));
-        head.setBackground(bg);
-        ImageView icon = new ImageView(this);
-        icon.setImageResource(R.mipmap.ic_launcher);
-        head.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 64), Ui.dp(this, 64)));
-        LinearLayout names = Ui.column(this);
-        names.setPadding(Ui.dp(this, 14), 0, 0, 0);
-        names.addView(Ui.title(this, "agentsPhone", 24));
-        names.addView(Ui.text(this, "ИИ, который видит твой экран", 14, Ui.TEXT));
-        head.addView(names);
+        head.addView(Ui.title(this, "agentsPhone", 30), new LinearLayout.LayoutParams(0, -2, 1));
+        head.addView(Ui.rule(this, Ui.ORANGE), new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22)));
         root.addView(head);
+        root.addView(Ui.text(this, "Спроси, что не так на экране.", 15, Ui.MUTED), Ui.fill(this, 4));
 
-        // 1. Окно. Разрешения просим только здесь, после установки.
-        LinearLayout s = card(root, "1. Плавающее окно");
+        LinearLayout s = section(root, "01", "Окно");
         boolean on = AgentService.running;
         boolean canDraw = Settings.canDrawOverlays(this);
-        s.addView(Ui.text(this, on ? "● Включено" : "○ Выключено", 15, on ? Ui.MINT : Ui.RED));
-        s.addView(Ui.text(this, canDraw
-                ? "Нажми «Запустить» и разреши показ всего экрана. Снимок делается, только когда ты спрашиваешь."
-                : "Сначала разреши «Поверх других приложений». Если переключатель серый: Настройки → "
-                + "Приложения → agentsPhone → ⋮ → Разрешить ограниченные настройки.",
-                13, Ui.MUTED), Ui.fill(this, 6));
-        Button start = Ui.button(this, on ? "Выключить" : canDraw ? "Запустить" : "Дать разрешение", Ui.ACCENT);
+        s.addView(Ui.text(this, on ? "Включено" : canDraw
+                ? "Выключено. Нажми «Запустить» и разреши показ экрана."
+                : "Разреши «Поверх других приложений». Если переключатель серый: Настройки → Приложения → "
+                + "agentsPhone → ⋮ → Разрешить ограниченные настройки.", 14, on ? Ui.INK : Ui.MUTED));
+        Button start = Ui.button(this, on ? "Выключить" : canDraw ? "Запустить" : "Дать разрешение",
+                on ? Ui.PAPER : Ui.INK, on ? Ui.INK : Ui.PAPER);
         start.setOnClickListener(v -> {
             if (on) {
                 stopService(new Intent(this, AgentService.class));
@@ -83,34 +87,29 @@ public class MainActivity extends Activity {
                 askCapture();
             }
         });
-        s.addView(start, Ui.fill(this, 10));
+        s.addView(start, Ui.fill(this, 12));
 
-        // 2. ИИ
-        LinearLayout ai = card(root, "2. Агент");
+        LinearLayout ai = section(root, "02", "Модель");
         Provider current = prefs.provider();
-        LinearLayout chips = new LinearLayout(this);
+        LinearLayout tabs = new LinearLayout(this);
         for (Provider p : Provider.values()) {
-            Button b = Ui.button(this, p.title, p == current ? Ui.ACCENT : Ui.FIELD);
+            boolean picked = p == current;
+            Button b = Ui.button(this, p.title, picked ? Ui.INK : Ui.PAPER, picked ? Ui.PAPER : Ui.INK);
             b.setTextSize(12);
             b.setPadding(0, 0, 0, 0);
-            b.setMinWidth(0);
-            b.setMinimumWidth(0);
             b.setOnClickListener(v -> { prefs.setProvider(p); build(); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            lp.setMargins(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
-            chips.addView(b, lp);
+            tabs.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
         }
-        ai.addView(chips);
+        ai.addView(tabs);
         boolean hasKey = !prefs.apiKey(current).isEmpty();
-        EditText key = Ui.field(this, hasKey ? "Ключ сохранён (вставь новый, чтобы заменить)"
-                : "API-ключ " + current.title);
+        EditText key = Ui.field(this, hasKey ? "Ключ сохранён. Новый заменит его" : "API-ключ " + current.title);
         key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         ai.addView(key, Ui.fill(this, 10));
         EditText model = Ui.field(this, "Модель");
         model.setSingleLine(true);
         model.setText(prefs.model(current));
         ai.addView(model, Ui.fill(this, 8));
-        Button save = Ui.button(this, "Сохранить", Ui.MINT);
+        Button save = Ui.button(this, "Сохранить", Ui.INK, Ui.PAPER);
         save.setOnClickListener(v -> {
             prefs.setModel(current, model.getText().toString());
             String k = key.getText().toString();
@@ -118,18 +117,87 @@ public class MainActivity extends Activity {
             else { toast("Сохранено"); build(); }
         });
         ai.addView(save, Ui.fill(this, 10));
-        Button list = Ui.button(this, "Выбрать модель из списка", Ui.FIELD);
+        Button list = Ui.button(this, "Список моделей", Ui.PAPER, Ui.INK);
         list.setOnClickListener(v -> pickModel(current));
         ai.addView(list, Ui.fill(this, 8));
 
-        root.addView(Ui.text(this, "Когда ты спрашиваешь, скриншот экрана "
-                + "уходит выбранному провайдеру ИИ.", 12, Ui.MUTED), Ui.fill(this, 14));
+        LinearLayout c = section(root, "03", "Самоуправление, бета");
+        Switch sw = new Switch(this);
+        sw.setText("Агент нажимает сам");
+        sw.setTextSize(15);
+        sw.setTextColor(Ui.INK);
+        sw.setChecked(prefs.control());
+        sw.setOnCheckedChangeListener((b, value) -> prefs.setControl(value));
+        c.addView(sw);
+        boolean granted = Hands.granted();
+        c.addView(Ui.text(this, granted ? "Shizuku подключён."
+                : "Нужен Shizuku: поставь его из Google Play, запусти по инструкции внутри "
+                + "(Беспроводная отладка) и нажми кнопку ниже. После перезагрузки телефона запускать заново.",
+                14, Ui.MUTED), Ui.fill(this, 8));
+        if (!granted) {
+            Button shizuku = Ui.button(this, "Подключить Shizuku", Ui.ORANGE, Ui.PAPER);
+            shizuku.setOnClickListener(v -> connectShizuku());
+            c.addView(shizuku, Ui.fill(this, 10));
+        }
+        c.addView(Ui.text(this, "Только в отмеченных приложениях. Банки и кошельки не отмечай: ИИ ошибается.",
+                14, Ui.MUTED), Ui.fill(this, 10));
+        addApps(c);
+
+        root.addView(Ui.label(this, "Скриншот уходит выбранному ИИ."), Ui.fill(this, 28));
 
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Ui.BG);
+        scroll.setBackgroundColor(Ui.PAPER);
         scroll.setFitsSystemWindows(true);
         scroll.addView(root);
         setContentView(scroll);
+    }
+
+    private LinearLayout section(LinearLayout root, String number, String title) {
+        root.addView(Ui.rule(this, Ui.INK), new LinearLayout.LayoutParams(-1, Ui.dp(this, 1)));
+        ((LinearLayout.LayoutParams) root.getChildAt(root.getChildCount() - 1).getLayoutParams())
+                .topMargin = Ui.dp(this, 28);
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(Ui.label(this, number));
+        TextView t = Ui.title(this, title, 18);
+        t.setPadding(Ui.dp(this, 12), 0, 0, 0);
+        row.addView(t);
+        root.addView(row, Ui.fill(this, 12));
+        LinearLayout body = Ui.column(this);
+        root.addView(body, Ui.fill(this, 12));
+        return body;
+    }
+
+    private void connectShizuku() {
+        if (!Hands.available()) { toast("Shizuku не запущен. Открой его и нажми «Запустить»."); return; }
+        if (Hands.granted()) { Hands.connect(this); build(); return; }
+        Shizuku.requestPermission(3);
+    }
+
+    private void addApps(LinearLayout into) {
+        PackageManager pm = getPackageManager();
+        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> apps = pm.queryIntentActivities(launcher, 0);
+        apps.sort(new ResolveInfo.DisplayNameComparator(pm));
+        Set<String> allowed = prefs.allowed();
+        LinearLayout list = Ui.column(this);
+        list.setVisibility(View.GONE);
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (ResolveInfo r : apps) {
+            String pkg = r.activityInfo.packageName;
+            if (Guard.never(pkg) || !seen.add(pkg)) continue;
+            CheckBox box = new CheckBox(this);
+            box.setText(r.loadLabel(pm));
+            box.setTextColor(Ui.INK);
+            box.setChecked(allowed.contains(pkg));
+            box.setOnCheckedChangeListener((b, value) -> prefs.setAllowed(pkg, value));
+            list.addView(box, Ui.fill(this, 2));
+        }
+        Button toggle = Ui.button(this, "Выбрать приложения", Ui.PAPER, Ui.INK);
+        toggle.setOnClickListener(v ->
+                list.setVisibility(list.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
+        into.addView(toggle, Ui.fill(this, 10));
+        into.addView(list);
     }
 
     private void askCapture() {
@@ -181,18 +249,6 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> toast(e.getMessage()));
             }
         }).start();
-    }
-
-    private LinearLayout card(LinearLayout root, String title) {
-        LinearLayout card = Ui.column(this);
-        card.setBackground(Ui.round(this, Ui.CARD, 20));
-        int pad = Ui.dp(this, 16);
-        card.setPadding(pad, pad, pad, pad);
-        TextView t = Ui.title(this, title, 17);
-        t.setPadding(0, 0, 0, Ui.dp(this, 10));
-        card.addView(t);
-        root.addView(card, Ui.fill(this, 14));
-        return card;
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
