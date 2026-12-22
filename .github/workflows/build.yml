@@ -22,8 +22,8 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: debug-keystore-v1
-      - run: gradle assembleDebug --no-daemon
-      - run: cp app/build/outputs/apk/debug/app-debug.apk agentsPhone.apk
+      - run: gradle assembleRelease --no-daemon
+      - run: cp app/build/outputs/apk/release/app-release.apk agentsPhone.apk
       - uses: actions/upload-artifact@v4
         with:
           name: agentsPhone
@@ -31,4 +31,4 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-$GITHUB_RUN_NUMBER" agentsPhone.apk --title "agentsPhone build $GITHUB_RUN_NUMBER" --notes "Debug APK"
+        run: gh release create "build-$GITHUB_RUN_NUMBER" agentsPhone.apk --title "agentsPhone build $GITHUB_RUN_NUMBER" --notes "APK"

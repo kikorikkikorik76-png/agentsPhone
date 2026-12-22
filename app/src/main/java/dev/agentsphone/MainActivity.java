@@ -3,8 +3,12 @@ package dev.agentsphone;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.Manifest;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
+import android.media.projection.MediaProjectionConfig;
+import android.media.projection.MediaProjectionManager;
+import android.net.Uri;
+import android.os.Build;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -12,17 +16,14 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.List;
-import java.util.Set;
 
 public class MainActivity extends Activity {
     private Prefs prefs;
@@ -60,16 +61,29 @@ public class MainActivity extends Activity {
         head.addView(names);
         root.addView(head);
 
-        // 1. Служба
+        // 1. Окно. Разрешения просим только здесь, после установки.
         LinearLayout s = card(root, "1. Плавающее окно");
         boolean on = AgentService.running;
+        boolean canDraw = Settings.canDrawOverlays(this);
         s.addView(Ui.text(this, on ? "● Включено" : "○ Выключено", 15, on ? Ui.MINT : Ui.RED));
-        s.addView(Ui.text(this, "Специальные возможности → agentsPhone → включить. Если пишет «ограниченная "
-                + "настройка»: Настройки → Приложения → agentsPhone → ⋮ → Разрешить ограниченные настройки.",
+        s.addView(Ui.text(this, canDraw
+                ? "Нажми «Запустить» и разреши показ всего экрана. Снимок делается, только когда ты спрашиваешь."
+                : "Сначала разреши «Поверх других приложений». Если переключатель серый: Настройки → "
+                + "Приложения → agentsPhone → ⋮ → Разрешить ограниченные настройки.",
                 13, Ui.MUTED), Ui.fill(this, 6));
-        Button open = Ui.button(this, "Открыть настройки", Ui.ACCENT);
-        open.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
-        s.addView(open, Ui.fill(this, 10));
+        Button start = Ui.button(this, on ? "Выключить" : canDraw ? "Запустить" : "Дать разрешение", Ui.ACCENT);
+        start.setOnClickListener(v -> {
+            if (on) {
+                stopService(new Intent(this, AgentService.class));
+                v.postDelayed(this::build, 300);
+            } else if (!canDraw) {
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+            } else {
+                askCapture();
+            }
+        });
+        s.addView(start, Ui.fill(this, 10));
 
         // 2. ИИ
         LinearLayout ai = card(root, "2. Агент");
@@ -108,21 +122,8 @@ public class MainActivity extends Activity {
         list.setOnClickListener(v -> pickModel(current));
         ai.addView(list, Ui.fill(this, 8));
 
-        // 3. Самоуправление
-        LinearLayout c = card(root, "3. Самоуправление (бета)");
-        Switch sw = new Switch(this);
-        sw.setText("Разрешить агенту нажимать самому");
-        sw.setTextColor(Ui.TEXT);
-        sw.setChecked(prefs.control());
-        sw.setOnCheckedChangeListener((b, value) -> prefs.setControl(value));
-        c.addView(sw);
-        c.addView(Ui.text(this, "Работает только там, где стоит галочка. В agentsPhone, настройки телефона, "
-                + "установщик и шторку агенту нельзя никогда. ИИ может ошибаться, поэтому не включай банки "
-                + "и кошельки.", 13, Ui.MUTED), Ui.fill(this, 6));
-        addApps(c);
-
-        root.addView(Ui.text(this, "Когда ты спрашиваешь или запускаешь задачу, скриншот и текст с экрана "
-                + "уходят выбранному провайдеру ИИ.", 12, Ui.MUTED), Ui.fill(this, 14));
+        root.addView(Ui.text(this, "Когда ты спрашиваешь, скриншот экрана "
+                + "уходит выбранному провайдеру ИИ.", 12, Ui.MUTED), Ui.fill(this, 14));
 
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(Ui.BG);
@@ -131,30 +132,36 @@ public class MainActivity extends Activity {
         setContentView(scroll);
     }
 
-    private void addApps(LinearLayout into) {
-        PackageManager pm = getPackageManager();
-        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> apps = pm.queryIntentActivities(launcher, 0);
-        apps.sort(new ResolveInfo.DisplayNameComparator(pm));
-        Set<String> allowed = prefs.allowed();
-        LinearLayout list = Ui.column(this);
-        list.setVisibility(View.GONE);
-        java.util.HashSet<String> seen = new java.util.HashSet<>();
-        for (ResolveInfo r : apps) {
-            String pkg = r.activityInfo.packageName;
-            if (Guard.never(pkg) || !seen.add(pkg)) continue;
-            CheckBox box = new CheckBox(this);
-            box.setText(r.loadLabel(pm));
-            box.setTextColor(Ui.TEXT);
-            box.setChecked(allowed.contains(pkg));
-            box.setOnCheckedChangeListener((b, value) -> prefs.setAllowed(pkg, value));
-            list.addView(box, Ui.fill(this, 2));
+    private void askCapture() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
+            return;
         }
-        Button toggle = Ui.button(this, "Разрешённые приложения (" + allowed.size() + ")", Ui.FIELD);
-        toggle.setOnClickListener(v ->
-                list.setVisibility(list.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
-        into.addView(toggle, Ui.fill(this, 10));
-        into.addView(list);
+        startCapture();
+    }
+
+    private void startCapture() {
+        MediaProjectionManager m = getSystemService(MediaProjectionManager.class);
+        Intent intent = Build.VERSION.SDK_INT >= 34
+                ? m.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+                : m.createScreenCaptureIntent();
+        startActivityForResult(intent, 1);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        // Уведомление не обязательно: запускаемся при любом ответе.
+        if (code == 2) startCapture();
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        if (code != 1) return;
+        if (result != RESULT_OK || data == null) { toast("Без доступа к экрану не запустить"); return; }
+        startForegroundService(new Intent(this, AgentService.class)
+                .putExtra("code", result).putExtra("data", data));
+        moveTaskToBack(true);
     }
 
     private void pickModel(Provider p) {
