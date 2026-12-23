@@ -122,13 +122,16 @@ final class Overlay {
         });
         body.addView(ask, Ui.fill(ui, 10));
 
+        Prefs prefs = new Prefs(service);
         Switch watch = new Switch(ui);
         watch.setText("Смотреть за экраном");
         watch.setTextColor(Ui.INK);
         watch.setChecked(service.watching);
         watch.setOnCheckedChangeListener((button, on) -> service.watch(on));
         body.addView(watch, Ui.fill(ui, 12));
-        body.addView(Ui.text(ui, "Кружок оранжевый, пока смотрит. Кадры уходят ИИ и тратят баланс.",
+        body.addView(Ui.text(ui, prefs.provider() == Provider.GEMINI
+                ? "Кружок оранжевый, пока записывает. Видео уходит в Gemini."
+                : "Кружок оранжевый, пока смотрит. " + prefs.provider().title + " получает кадры, видео только у Gemini.",
                 12, Ui.MUTED), Ui.fill(ui, 4));
 
         int screen = wm.getCurrentWindowMetrics().getBounds().width();

@@ -27,6 +27,28 @@ final class AiClient {
         return parse(p, http(p, key, url, body));
     }
 
+    /** Видео принимает только Gemini. */
+    static String askVideo(String key, String model, String system, String text, String mp4Base64)
+            throws IOException, JSONException {
+        Provider p = Provider.GEMINI;
+        String url = p.base + "/models/" + model + ":generateContent";
+        JSONObject video = new JSONObject().put("inline_data",
+                new JSONObject().put("mime_type", "video/mp4").put("data", mp4Base64));
+        video.put("videoMetadata", new JSONObject().put("fps", Clip.FPS));
+        JSONObject body = new JSONObject()
+                .put("system_instruction", new JSONObject().put("parts",
+                        new JSONArray().put(new JSONObject().put("text", system))))
+                .put("contents", new JSONArray().put(new JSONObject().put("role", "user")
+                        .put("parts", new JSONArray().put(video).put(new JSONObject().put("text", text)))));
+        try {
+            return parse(p, http(p, key, url, body));
+        } catch (IOException e) {
+            if (e.getMessage() == null || !e.getMessage().contains("ошибка 400")) throw e;
+            video.remove("videoMetadata"); // модель не умеет менять частоту кадров
+            return parse(p, http(p, key, url, body));
+        }
+    }
+
     static JSONObject body(Provider p, String model, String system, String text, String img) throws JSONException {
         JSONObject body = new JSONObject();
         if (p == Provider.GEMINI) {
