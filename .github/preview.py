@@ -13,7 +13,7 @@ def tap(*labels):
         xml = adb("shell", "cat", "/sdcard/u.xml").decode("utf-8", "replace")
         for node in re.findall(r"<node [^>]*>", xml):
             values = re.findall(r'(?:text|content-desc)="([^"]*)"', node)
-            if any(l == v for l in labels for v in values):
+            if any(l.lower() == v.lower() for l in labels for v in values):
                 x1, y1, x2, y2 = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
                 adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
                 time.sleep(1.5)
@@ -37,7 +37,7 @@ tap("Сохранить"); time.sleep(3); shot("2-ready")
 adb("shell", "input", "swipe", "500", "2000", "500", "500"); shot("3-bottom")
 adb("shell", "input", "swipe", "500", "600", "500", "2200"); time.sleep(1)
 tap("Запустить"); tap("Start now", "Start"); shot("4-bubble")
-tap("agentsPhone"); shot("5-panel")
+adb("shell", "input", "tap", "97", "625"); shot("5-panel")
 tap("Смотреть за экраном"); tap("Свернуть"); shot("6-watching")
 start()
 for i in range(6):
