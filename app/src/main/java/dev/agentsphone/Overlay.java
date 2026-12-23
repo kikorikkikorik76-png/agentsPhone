@@ -65,14 +65,14 @@ final class Overlay {
         bubble.setImageResource(R.drawable.ic_fg);
         bubble.setScaleType(ImageView.ScaleType.CENTER_CROP);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(service.watching ? Ui.ORANGE : Ui.INK);
+        bg.setColor(service.watching ? Ui.SIGNAL : Ui.DISPLAY);
         bg.setShape(GradientDrawable.OVAL);
-        bg.setStroke(Ui.dp(ui, 1), Ui.PAPER);
+        bg.setStroke(Ui.dp(ui, 2), Ui.FACE);
         bubble.setBackground(bg);
         bubble.setClipToOutline(true);
         bubble.setContentDescription(service.watching ? "agentsPhone смотрит за экраном" : "agentsPhone");
         drag(bubble, () -> showPanel(null));
-        int size = Ui.dp(ui, 56);
+        int size = Ui.dp(ui, 58);
         show(bubble, size, false);
         params.height = size;
         wm.updateViewLayout(view, params);
@@ -80,25 +80,27 @@ final class Overlay {
 
     void showPanel(String answer) {
         LinearLayout panel = Ui.column(ui);
-        panel.setBackground(Ui.box(ui, Ui.PAPER, Ui.INK));
+        panel.setBackground(Ui.shape(ui, Ui.FACE, 22));
+        int edge = Ui.dp(ui, 6);
+        panel.setPadding(edge, edge, edge, Ui.dp(ui, 14));
 
         LinearLayout head = new LinearLayout(ui);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setBackgroundColor(Ui.INK);
-        TextView title = Ui.title(ui, "agentsPhone", 15);
-        title.setTextColor(Ui.PAPER);
-        title.setPadding(Ui.dp(ui, 14), Ui.dp(ui, 12), 0, Ui.dp(ui, 12));
+        head.setBackground(Ui.shape(ui, Ui.DISPLAY, 17));
+        TextView title = Ui.text(ui, service.watching ? "Смотрю за экраном" : "agentsPhone", 17, 0xFFFFFFFF);
+        title.setTypeface(Ui.NARROW);
+        title.setPadding(Ui.dp(ui, 16), Ui.dp(ui, 14), 0, Ui.dp(ui, 14));
         head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView close = Ui.text(ui, "✕", 17, Ui.PAPER);
-        close.setPadding(Ui.dp(ui, 16), Ui.dp(ui, 10), Ui.dp(ui, 14), Ui.dp(ui, 10));
+        TextView close = Ui.text(ui, "✕", 17, Ui.DIM);
+        close.setContentDescription("Свернуть");
+        close.setPadding(Ui.dp(ui, 18), Ui.dp(ui, 12), Ui.dp(ui, 16), Ui.dp(ui, 12));
         close.setOnClickListener(v -> showBubble());
         head.addView(close);
         drag(title, null);
         panel.addView(head);
 
         LinearLayout body = Ui.column(ui);
-        int pad = Ui.dp(ui, 14);
-        body.setPadding(pad, pad, pad, pad);
+        body.setPadding(Ui.dp(ui, 8), 0, Ui.dp(ui, 8), 0);
         panel.addView(body);
 
         if (answer != null) {
@@ -107,15 +109,17 @@ final class Overlay {
             ScrollView scroll = new ScrollView(ui);
             scroll.addView(t);
             int lines = Math.min(220, 30 + answer.length() / 2);
-            body.addView(scroll, new LinearLayout.LayoutParams(-1, Ui.dp(ui, lines)));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Ui.dp(ui, lines));
+            p.topMargin = Ui.dp(ui, 12);
+            body.addView(scroll, p);
         }
 
         EditText input = Ui.field(ui, "Что не так?");
         input.setText(question);
         input.setMaxLines(3);
-        body.addView(input, Ui.fill(ui, 10));
+        body.addView(input, Ui.fill(ui, 12));
 
-        Button ask = Ui.button(ui, "Посмотреть и подсказать", Ui.INK, Ui.PAPER);
+        Button ask = Ui.key(ui, "Посмотреть и подсказать", Ui.SIGNAL, 0xFFFFFFFF);
         ask.setOnClickListener(v -> {
             question = input.getText().toString().trim();
             service.ask(question.isEmpty() ? "Что сейчас на экране не так и что делать?" : question);
@@ -123,15 +127,16 @@ final class Overlay {
         body.addView(ask, Ui.fill(ui, 10));
 
         Prefs prefs = new Prefs(service);
-        Switch watch = new Switch(ui);
-        watch.setText("Смотреть за экраном");
-        watch.setTextColor(Ui.INK);
+        Switch watch = Ui.toggle(ui, "Смотреть за экраном", Ui.INK);
         watch.setChecked(service.watching);
-        watch.setOnCheckedChangeListener((button, on) -> service.watch(on));
-        body.addView(watch, Ui.fill(ui, 12));
+        watch.setOnCheckedChangeListener((button, on) -> {
+            service.watch(on);
+            title.setText(service.watching ? "Смотрю за экраном" : "agentsPhone");
+        });
+        body.addView(watch, Ui.fill(ui, 14));
         body.addView(Ui.text(ui, prefs.provider() == Provider.GEMINI
-                ? "Кружок оранжевый, пока записывает. Видео уходит в Gemini."
-                : "Кружок оранжевый, пока смотрит. " + prefs.provider().title + " получает кадры, видео только у Gemini.",
+                ? "Gemini получает видео экрана."
+                : prefs.provider().title + " получает кадры, видео только у Gemini.",
                 12, Ui.MUTED), Ui.fill(ui, 4));
 
         int screen = wm.getCurrentWindowMetrics().getBounds().width();
@@ -152,7 +157,7 @@ final class Overlay {
     void showToast(String message) {
         removeToast();
         TextView t = Ui.text(ui, message.length() > 220 ? message.substring(0, 220) + "…" : message, 14, Ui.INK);
-        t.setBackground(Ui.box(ui, Ui.PAPER, Ui.ORANGE));
+        t.setBackground(Ui.shape(ui, Ui.FACE, 16));
         int pad = Ui.dp(ui, 12);
         t.setPadding(pad, pad, pad, pad);
         t.setOnClickListener(v -> showPanel(message));
