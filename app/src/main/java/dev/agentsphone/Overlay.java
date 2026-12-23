@@ -2,8 +2,9 @@ package dev.agentsphone;
 
 import android.graphics.PixelFormat;
 import android.content.Context;
-import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -24,8 +25,10 @@ final class Overlay {
     private View view;
     private WindowManager.LayoutParams params;
     private int x, y;
-    private boolean stopShown;
-    private boolean stopAtBottom;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean panelOpen;
+    private View toast;
+    private final Runnable hideToast = this::removeToast;
     private String question = "";
 
     private final Context ui;
@@ -41,7 +44,7 @@ final class Overlay {
     void remove() {
         if (view != null) wm.removeView(view);
         view = null;
-        stopShown = false;
+        panelOpen = false;
     }
 
     private void show(View v, int width, boolean focusable) {
@@ -62,12 +65,12 @@ final class Overlay {
         bubble.setImageResource(R.drawable.ic_fg);
         bubble.setScaleType(ImageView.ScaleType.CENTER_CROP);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Ui.INK);
+        bg.setColor(service.watching ? Ui.ORANGE : Ui.INK);
         bg.setShape(GradientDrawable.OVAL);
         bg.setStroke(Ui.dp(ui, 1), Ui.PAPER);
         bubble.setBackground(bg);
         bubble.setClipToOutline(true);
-        bubble.setContentDescription("agentsPhone");
+        bubble.setContentDescription(service.watching ? "agentsPhone смотрит за экраном" : "agentsPhone");
         drag(bubble, () -> showPanel(null));
         int size = Ui.dp(ui, 56);
         show(bubble, size, false);
@@ -107,7 +110,7 @@ final class Overlay {
             body.addView(scroll, new LinearLayout.LayoutParams(-1, Ui.dp(ui, lines)));
         }
 
-        EditText input = Ui.field(ui, "Что не так? Или что сделать?");
+        EditText input = Ui.field(ui, "Что не так?");
         input.setText(question);
         input.setMaxLines(3);
         body.addView(input, Ui.fill(ui, 10));
@@ -119,62 +122,57 @@ final class Overlay {
         });
         body.addView(ask, Ui.fill(ui, 10));
 
-        Prefs prefs = new Prefs(service);
-        Button doIt = Ui.button(ui, "Сделать самому", Ui.ORANGE, Ui.PAPER);
-        doIt.setVisibility(prefs.control() ? View.VISIBLE : View.GONE);
-        doIt.setOnClickListener(v -> {
-            question = input.getText().toString().trim();
-            if (question.isEmpty()) input.setError("Напиши задачу");
-            else service.act(question);
-        });
-        body.addView(doIt, Ui.fill(ui, 8));
-
-        Switch control = new Switch(ui);
-        control.setText("Самоуправление (бета)");
-        control.setTextColor(Ui.MUTED);
-        control.setChecked(prefs.control());
-        control.setOnCheckedChangeListener((b, on) -> {
-            prefs.setControl(on);
-            doIt.setVisibility(on ? View.VISIBLE : View.GONE);
-        });
-        body.addView(control, Ui.fill(ui, 10));
+        Switch watch = new Switch(ui);
+        watch.setText("Смотреть за экраном");
+        watch.setTextColor(Ui.INK);
+        watch.setChecked(service.watching);
+        watch.setOnCheckedChangeListener((button, on) -> service.watch(on));
+        body.addView(watch, Ui.fill(ui, 12));
+        body.addView(Ui.text(ui, "Кружок оранжевый, пока смотрит. Кадры уходят ИИ и тратят баланс.",
+                12, Ui.MUTED), Ui.fill(ui, 4));
 
         int screen = wm.getCurrentWindowMetrics().getBounds().width();
         int width = Math.min(Ui.dp(ui, 320), screen - Ui.dp(ui, 16));
         x = Math.max(0, Math.min(x, screen - width));
+        removeToast();
         show(panel, width, true);
+        panelOpen = true;
     }
 
-    void showStop(String status) {
-        Button stop = Ui.button(ui, "СТОП  " + (status.length() > 36 ? status.substring(0, 36) : status),
-                Ui.ORANGE, Ui.PAPER);
-        stop.setOnClickListener(v -> service.stop());
-        show(stop, -2, false);
-        stopShown = true;
-        placeStop();
+    boolean panelOpen() { return panelOpen; }
+
+    void setWatching(boolean on) {
+        if (!panelOpen) showBubble();
     }
 
-    private void placeStop() {
-        params.gravity = (stopAtBottom ? Gravity.BOTTOM : Gravity.TOP) | Gravity.CENTER_HORIZONTAL;
-        params.x = 0;
-        params.y = Ui.dp(ui, 48);
-        wm.updateViewLayout(view, params);
+    /** Реплика агента во время наблюдения: не перехватывает ввод, сама исчезает. */
+    void showToast(String message) {
+        removeToast();
+        TextView t = Ui.text(ui, message.length() > 220 ? message.substring(0, 220) + "…" : message, 14, Ui.INK);
+        t.setBackground(Ui.box(ui, Ui.PAPER, Ui.ORANGE));
+        int pad = Ui.dp(ui, 12);
+        t.setPadding(pad, pad, pad, pad);
+        t.setOnClickListener(v -> showPanel(message));
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(
+                wm.getCurrentWindowMetrics().getBounds().width() - Ui.dp(ui, 24), -2,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT);
+        p.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        p.y = Ui.dp(ui, 40);
+        toast = t;
+        wm.addView(toast, p);
+        handler.postDelayed(hideToast, 9000);
     }
 
-    void moveStopAway(int top, int bottom, int height) {
-        if (!stopShown) return;
-        stopAtBottom = top < height / 2 && !(top < height / 5 && bottom > height * 4 / 5);
-        placeStop();
+    private void removeToast() {
+        handler.removeCallbacks(hideToast);
+        if (toast != null) wm.removeView(toast);
+        toast = null;
     }
 
-    boolean isStopAt(int px, int py) {
-        if (!stopShown || view == null) return false;
-        int[] at = new int[2];
-        view.getLocationOnScreen(at);
-        Rect r = new Rect(at[0], at[1], at[0] + view.getWidth(), at[1] + view.getHeight());
-        int margin = Ui.dp(ui, 12);
-        r.inset(-margin, -margin);
-        return r.contains(px, py);
+    void destroy() {
+        removeToast();
+        remove();
     }
 
     /** Перетаскивание окна; короткое касание вызывает onTap. */

@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.Manifest;
 import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
@@ -16,18 +15,14 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.List;
-import java.util.Set;
 
-import rikka.shizuku.Shizuku;
 
 public class MainActivity extends Activity {
     private Prefs prefs;
@@ -36,18 +31,6 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = new Prefs(this);
-        Shizuku.addRequestPermissionResultListener(permission);
-    }
-
-    private final Shizuku.OnRequestPermissionResultListener permission = (code, result) -> {
-        Hands.connect(this);
-        build();
-    };
-
-    @Override
-    protected void onDestroy() {
-        Shizuku.removeRequestPermissionResultListener(permission);
-        super.onDestroy();
     }
 
     @Override
@@ -121,27 +104,12 @@ public class MainActivity extends Activity {
         list.setOnClickListener(v -> pickModel(current));
         ai.addView(list, Ui.fill(this, 8));
 
-        LinearLayout c = section(root, "03", "Самоуправление, бета");
-        Switch sw = new Switch(this);
-        sw.setText("Агент нажимает сам");
-        sw.setTextSize(15);
-        sw.setTextColor(Ui.INK);
-        sw.setChecked(prefs.control());
-        sw.setOnCheckedChangeListener((b, value) -> prefs.setControl(value));
-        c.addView(sw);
-        boolean granted = Hands.granted();
-        c.addView(Ui.text(this, granted ? "Shizuku подключён."
-                : "Нужен Shizuku: поставь его из Google Play, запусти по инструкции внутри "
-                + "(Беспроводная отладка) и нажми кнопку ниже. После перезагрузки телефона запускать заново.",
-                14, Ui.MUTED), Ui.fill(this, 8));
-        if (!granted) {
-            Button shizuku = Ui.button(this, "Подключить Shizuku", Ui.ORANGE, Ui.PAPER);
-            shizuku.setOnClickListener(v -> connectShizuku());
-            c.addView(shizuku, Ui.fill(this, 10));
-        }
-        c.addView(Ui.text(this, "Только в отмеченных приложениях. Банки и кошельки не отмечай: ИИ ошибается.",
-                14, Ui.MUTED), Ui.fill(this, 10));
-        addApps(c);
+        LinearLayout w = section(root, "03", "Наблюдение");
+        w.addView(Ui.text(this, "Открой кружок и включи «Смотреть за экраном». Агент берёт кадр раз в 5 секунд, "
+                + "если экран изменился, запоминает увиденное и пишет сам, когда это касается вашего разговора.",
+                14, Ui.INK));
+        w.addView(Ui.text(this, "Выключается через 10 минут. Память стирается, когда выключаешь окно. "
+                + "Перед банком и паролями выключай.", 14, Ui.MUTED), Ui.fill(this, 8));
 
         root.addView(Ui.label(this, "Скриншот уходит выбранному ИИ."), Ui.fill(this, 28));
 
@@ -166,38 +134,6 @@ public class MainActivity extends Activity {
         LinearLayout body = Ui.column(this);
         root.addView(body, Ui.fill(this, 12));
         return body;
-    }
-
-    private void connectShizuku() {
-        if (!Hands.available()) { toast("Shizuku не запущен. Открой его и нажми «Запустить»."); return; }
-        if (Hands.granted()) { Hands.connect(this); build(); return; }
-        Shizuku.requestPermission(3);
-    }
-
-    private void addApps(LinearLayout into) {
-        PackageManager pm = getPackageManager();
-        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> apps = pm.queryIntentActivities(launcher, 0);
-        apps.sort(new ResolveInfo.DisplayNameComparator(pm));
-        Set<String> allowed = prefs.allowed();
-        LinearLayout list = Ui.column(this);
-        list.setVisibility(View.GONE);
-        java.util.HashSet<String> seen = new java.util.HashSet<>();
-        for (ResolveInfo r : apps) {
-            String pkg = r.activityInfo.packageName;
-            if (Guard.never(pkg) || !seen.add(pkg)) continue;
-            CheckBox box = new CheckBox(this);
-            box.setText(r.loadLabel(pm));
-            box.setTextColor(Ui.INK);
-            box.setChecked(allowed.contains(pkg));
-            box.setOnCheckedChangeListener((b, value) -> prefs.setAllowed(pkg, value));
-            list.addView(box, Ui.fill(this, 2));
-        }
-        Button toggle = Ui.button(this, "Выбрать приложения", Ui.PAPER, Ui.INK);
-        toggle.setOnClickListener(v ->
-                list.setVisibility(list.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
-        into.addView(toggle, Ui.fill(this, 10));
-        into.addView(list);
     }
 
     private void askCapture() {

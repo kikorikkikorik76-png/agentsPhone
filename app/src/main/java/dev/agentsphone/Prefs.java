@@ -8,8 +8,6 @@ import android.util.Base64;
 
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
-import java.util.HashSet;
-import java.util.Set;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -78,17 +76,5 @@ final class Prefs {
             return g.generateKey();
         }
         return (SecretKey) ks.getKey("agent_keys", null);
-    }
-
-    /** Самоуправление выключено, пока пользователь сам не включит. */
-    boolean control() { return sp.getBoolean("control", false); }
-    void setControl(boolean on) { sp.edit().putBoolean("control", on).apply(); }
-
-    /** По умолчанию пусто: всё запрещено. */
-    Set<String> allowed() { return new HashSet<>(sp.getStringSet("allowed", new HashSet<>())); }
-    void setAllowed(String pkg, boolean on) {
-        Set<String> s = allowed();
-        if (on) s.add(pkg); else s.remove(pkg);
-        sp.edit().putStringSet("allowed", s).apply();
     }
 }
